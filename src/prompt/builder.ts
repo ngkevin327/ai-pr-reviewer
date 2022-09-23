@@ -1,5 +1,11 @@
 import { FileDiff, Hunk } from '../diff/types';
 import { formatHunkForPrompt, summarizeFileDiff } from '../diff/parser';
+import { deduplicateHunks } from './deduplicate';
+import {
+  buildSystemPrompt,
+  buildUserReviewPrompt,
+  TemplateVars,
+} from './templates';
 
 export interface PromptContext {
   repoFullName: string;
@@ -16,18 +22,14 @@ export interface BuiltPrompt {
   estimatedTokens: number;
 }
 
-const SYSTEM_PROMPT = `You are an expert code reviewer. Analyze the provided diff and return actionable feedback.
-Focus on bugs, security issues, performance problems, and maintainability concerns.
-Ignore style-only nitpicks unless they indicate a real problem.
-Respond with a JSON block containing findings array with fields: file, line, severity, category, message, suggestion, confidence.`;
-
 function estimateTokens(text: string): number {
   return Math.ceil(text.length / 4);
 }
 
 function buildFileSection(file: FileDiff): string {
+  const dedupedHunks = deduplicateHunks(file.hunks);
   const header = `### File: ${file.path}\n${summarizeFileDiff(file)}\n`;
-  const hunks = file.hunks
+  const hunks = dedupedHunks
     .map((h: Hunk, idx: number) => {
       return `#### Hunk ${idx + 1}\n\`\`\`diff\n${formatHunkForPrompt(h)}\n\`\`\``;
     })
@@ -39,29 +41,27 @@ export function buildReviewPrompt(
   files: FileDiff[],
   context: PromptContext
 ): BuiltPrompt {
-  const contextBlock = [
-    `Repository: ${context.repoFullName}`,
-    `Pull Request #${context.prNumber}: ${context.prTitle}`,
-    `Branches: ${context.baseBranch} → ${context.headBranch}`,
-  ].join('\n');
-
   const fileSections = files
     .filter((f) => !f.isBinary && f.hunks.length > 0)
     .map(buildFileSection)
     .join('\n\n---\n\n');
 
-  let userPrompt = `# Pull Request Review\n\n${contextBlock}\n\n## Changed Files\n\n${fileSections}`;
+  const templateVars: TemplateVars = {
+    repoFullName: context.repoFullName,
+    prNumber: context.prNumber,
+    prTitle: context.prTitle,
+    baseBranch: context.baseBranch,
+    headBranch: context.headBranch,
+    fileSections,
+    historicalContext: context.historicalContext,
+  };
 
-  if (context.historicalContext) {
-    userPrompt += `\n\n## Historical Context\n\n${context.historicalContext}`;
-  }
-
-  userPrompt += `\n\n## Instructions\nReview each changed file. Return findings as JSON.`;
-
-  const totalText = SYSTEM_PROMPT + userPrompt;
+  const systemPrompt = buildSystemPrompt(templateVars);
+  const userPrompt = buildUserReviewPrompt(templateVars);
+  const totalText = systemPrompt + userPrompt;
 
   return {
-    systemPrompt: SYSTEM_PROMPT,
+    systemPrompt,
     userPrompt,
     estimatedTokens: estimateTokens(totalText),
   };
