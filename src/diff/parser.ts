@@ -1,4 +1,5 @@
 import { FileDiff, ParsedDiff, Hunk, DiffLine, FileStatus } from './types';
+import { shouldSkipFile } from './filters';
 
 const LANGUAGE_MAP: Record<string, string> = {
   ts: 'typescript',
@@ -160,10 +161,14 @@ export function parseUnifiedDiff(rawDiff: string): ParsedDiff {
     }
   }
 
+  const reviewableFiles = files.filter(
+    (f) => !shouldSkipFile(f.path, f.isBinary)
+  );
+
   return {
-    files,
-    totalAdditions: files.reduce((sum, f) => sum + f.additions, 0),
-    totalDeletions: files.reduce((sum, f) => sum + f.deletions, 0),
+    files: reviewableFiles,
+    totalAdditions: reviewableFiles.reduce((sum, f) => sum + f.additions, 0),
+    totalDeletions: reviewableFiles.reduce((sum, f) => sum + f.deletions, 0),
   };
 }
 
