@@ -1,90 +1,68 @@
 import { Job } from 'bull';
 import { ReviewQueueJobData } from '../queue/review-queue';
 import { ReviewRepository } from '../db/repositories/review-repository';
-import { parseUnifiedDiff } from '../diff/parser';
-import { buildReviewPrompt } from '../prompt/builder';
-import { createCompletion } from '../ai/openai-client';
-import { parseReviewResponse } from '../ai/types';
-import { loadOpenAIConfig } from '../ai/openai-client';
+import { wrapProcessorWithRateLimitHandling } from '../ai/rate-limit-handler';
+import { IngestStage } from './stages/ingest';
+import { EnrichStage } from './stages/enrich';
+import { GenerateStage } from './stages/generate';
+import { FilterStage } from './stages/filter';
+import { PublishStage } from './stages/publish';
 
 export class ReviewPipeline {
-  constructor(
-    private readonly repo = new ReviewRepository()
-  ) {}
+  private readonly ingest = new IngestStage();
+  private readonly enrich = new EnrichStage();
+  private readonly generate = new GenerateStage();
+  private readonly filter = new FilterStage();
+  private readonly publish = new PublishStage();
+  private readonly repo = new ReviewRepository();
 
   async processJob(job: Job<ReviewQueueJobData>): Promise<void> {
     const data = job.data;
-    const config = loadOpenAIConfig();
-
-    const pr = await this.repo.upsertPullRequest({
-      github_pr_id: data.prId,
-      github_repo_id: data.repoId,
-      repo_full_name: data.repoFullName,
-      pr_number: data.prNumber,
-      title: data.title,
-      head_sha: data.headSha,
-      base_sha: data.baseSha,
-      state: 'open',
-    });
-
-    const review = await this.repo.createReview(pr.id, config.defaultModel);
-    job.data.pullRequestDbId = pr.id;
-    job.data.reviewDbId = review.id;
-
-    await this.repo.updateReview(review.id, {
-      status: 'processing',
-      started_at: new Date(),
-    });
 
     try {
-      const rawDiff = pr.raw_diff ?? '';
-      const parsed = parseUnifiedDiff(rawDiff);
+      const ingested = await this.ingest.execute(job);
 
-      await this.repo.insertChangedFiles(
-        pr.id,
-        parsed.files.map((f) => ({
-          file_path: f.path,
-          status: f.status,
-          additions: f.additions,
-          deletions: f.deletions,
-          language: f.language,
-        }))
-      );
+      if (ingested.parsedDiff.files.length === 0) {
+        console.info(
+          `PR #${data.prNumber} has no reviewable files - skipping`
+        );
+        await this.repo.updateReview(ingested.reviewId, {
+          status: 'skipped',
+          findings_count: 0,
+          completed_at: new Date(),
+        });
+        return;
+      }
 
-      const prompt = buildReviewPrompt(parsed.files, {
+      await this.repo.updateReview(ingested.reviewId, {
+        status: 'processing',
+        started_at: new Date(),
+      });
+
+      const enriched = await this.enrich.execute(ingested, {
         repoFullName: data.repoFullName,
         prNumber: data.prNumber,
-        prTitle: data.title,
-        baseBranch: data.baseSha,
-        headBranch: data.headSha,
+        title: data.title,
+        headSha: data.headSha,
+        baseSha: data.baseSha,
       });
 
-      const completion = await createCompletion({
-        systemPrompt: prompt.systemPrompt,
-        userPrompt: prompt.userPrompt,
-        model: config.defaultModel,
-      });
-
-      const parsedResponse = parseReviewResponse(completion.content);
-
-      await this.repo.updateReview(review.id, {
-        status: 'completed',
-        findings_count: parsedResponse.findings.length,
-        tokens_used: completion.totalTokens,
-        raw_response: completion.content,
-        completed_at: new Date(),
-      });
+      const generated = await this.generate.execute(enriched);
+      const filtered = this.filter.execute(generated);
+      await this.publish.execute(filtered, ingested.reviewId, data);
 
       console.log(
-        `Review ${review.id} completed: ${parsedResponse.findings.length} findings`
+        `Review ${ingested.reviewId}: ${filtered.filteredFindings.length} findings posted`
       );
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      await this.repo.updateReview(review.id, {
-        status: 'failed',
-        error_message: message,
-        completed_at: new Date(),
-      });
+      if (job.data.reviewDbId) {
+        await this.repo.updateReview(job.data.reviewDbId, {
+          status: 'failed',
+          error_message: message,
+          completed_at: new Date(),
+        });
+      }
       throw err;
     }
   }
@@ -94,5 +72,5 @@ export function createReviewProcessor(): (
   job: Job<ReviewQueueJobData>
 ) => Promise<void> {
   const pipeline = new ReviewPipeline();
-  return (job) => pipeline.processJob(job);
+  return wrapProcessorWithRateLimitHandling((job) => pipeline.processJob(job));
 }
