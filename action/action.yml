@@ -1,0 +1,39 @@
+name: diff-review
+description: Automated LLM-powered code review for pull requests
+author: Kevin Ng
+branding:
+  icon: search
+  color: blue
+
+inputs:
+  diff-path:
+    description: Path to the unified diff file
+    required: true
+  api-url:
+    description: URL of the diff-review API service
+    required: true
+  api-token:
+    description: API authentication token
+    required: true
+  model:
+    description: OpenAI model to use for review
+    required: false
+    default: gpt-3.5-turbo
+  min-severity:
+    description: Minimum severity to report (info, warning, critical)
+    required: false
+    default: warning
+  max-findings:
+    description: Maximum number of findings to post
+    required: false
+    default: '25'
+
+outputs:
+  findings-count:
+    description: Number of findings returned
+  review-url:
+    description: URL to the review results
+
+runs:
+  using: node16
+  main: dist/index.js

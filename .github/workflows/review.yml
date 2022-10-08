@@ -1,0 +1,43 @@
+name: diff-review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v3
+        with:
+          fetch-depth: 0
+
+      - name: Fetch base branch
+        run: git fetch origin ${{ github.base_ref }}
+
+      - name: Generate diff
+        id: diff
+        run: |
+          git diff origin/${{ github.base_ref }}...HEAD > pr.diff
+          echo "lines=$(wc -l < pr.diff | tr -d ' ')" >> $GITHUB_OUTPUT
+
+      - name: Run diff-review
+        uses: ./action
+        with:
+          diff-path: pr.diff
+          api-url: ${{ secrets.DIFF_REVIEW_API_URL }}
+          api-token: ${{ secrets.DIFF_REVIEW_API_TOKEN }}
+          model: gpt-3.5-turbo
+          min-severity: warning
+
+      - name: Upload review artifact
+        if: always()
+        uses: actions/upload-artifact@v3
+        with:
+          name: review-results
+          path: review-output.json
