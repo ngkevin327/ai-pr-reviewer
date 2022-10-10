@@ -16,13 +16,17 @@ inputs:
     description: API authentication token
     required: true
   model:
-    description: OpenAI model to use for review
+    description: OpenAI model to use for review (gpt-3.5-turbo, gpt-4, gpt-4-turbo-preview)
     required: false
     default: gpt-3.5-turbo
   min-severity:
     description: Minimum severity to report (info, warning, critical)
     required: false
     default: warning
+  fail-on-critical:
+    description: Fail the workflow if critical findings are detected
+    required: false
+    default: 'false'
   max-findings:
     description: Maximum number of findings to post
     required: false
