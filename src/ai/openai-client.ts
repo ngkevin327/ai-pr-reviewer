@@ -19,8 +19,8 @@ export function loadOpenAIConfig(): OpenAIConfig {
     maxRetries: parseInt(process.env.OPENAI_MAX_RETRIES ?? '5', 10),
     baseDelayMs: parseInt(process.env.OPENAI_RETRY_DELAY_MS ?? '1000', 10),
     maxDelayMs: parseInt(process.env.OPENAI_MAX_RETRY_DELAY_MS ?? '30000', 10),
-    temperature: parseFloat(process.env.OPENAI_TEMPERATURE ?? '0.3'),
-    topP: parseFloat(process.env.OPENAI_TOP_P ?? '0.95'),
+    temperature: parseFloat(process.env.OPENAI_TEMPERATURE ?? '0.2'),
+    topP: parseFloat(process.env.OPENAI_TOP_P ?? '0.9'),
   };
 }
 
