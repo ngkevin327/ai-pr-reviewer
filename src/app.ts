@@ -2,6 +2,8 @@ import express, { Express, Request, Response } from 'express';
 import { createGitHubWebhookRouter } from './github/webhook';
 import { PullRequestReviewJob } from './github/types';
 import { enqueueReviewJob } from './queue/review-queue';
+import { createHealthRouter } from './api/health';
+import { getConfig } from './config';
 
 export function createApp(
   onReviewJob?: (job: PullRequestReviewJob) => Promise<void>
@@ -17,18 +19,12 @@ export function createApp(
       await enqueueReviewJob(job);
     });
 
+  app.use(createHealthRouter());
+
   app.use(
     '/webhooks',
     createGitHubWebhookRouter(handleReviewJob)
   );
-
-  app.get('/health', (_req: Request, res: Response) => {
-    res.json({
-      status: 'ok',
-      service: 'diff-review',
-      timestamp: new Date().toISOString(),
-    });
-  });
 
   app.get('/', (_req: Request, res: Response) => {
     res.json({
