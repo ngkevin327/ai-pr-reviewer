@@ -2,6 +2,7 @@ import { Job } from 'bull';
 import { ReviewQueueJobData } from '../queue/review-queue';
 import { ReviewRepository } from '../db/repositories/review-repository';
 import { wrapProcessorWithRateLimitHandling } from '../ai/rate-limit-handler';
+import { validatePullRequestForReview } from '../github/pr-validation';
 import { IngestStage } from './stages/ingest';
 import { EnrichStage } from './stages/enrich';
 import { GenerateStage } from './stages/generate';
@@ -22,9 +23,10 @@ export class ReviewPipeline {
     try {
       const ingested = await this.ingest.execute(job);
 
-      if (ingested.parsedDiff.files.length === 0) {
+      const validation = validatePullRequestForReview(ingested.parsedDiff);
+      if (!validation.shouldReview) {
         console.info(
-          `PR #${data.prNumber} has no reviewable files - skipping`
+          `PR #${data.prNumber} skipped: ${validation.reason}`
         );
         await this.repo.updateReview(ingested.reviewId, {
           status: 'skipped',
