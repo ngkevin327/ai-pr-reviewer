@@ -1,4 +1,4 @@
-import { getDb } from '../db/knex';
+﻿import { getDb } from '../db/knex';
 import { EmbeddingService } from './service';
 
 export interface SimilarSnippet {
