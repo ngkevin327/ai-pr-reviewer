@@ -6,6 +6,7 @@ import {
   buildUserReviewPrompt,
   TemplateVars,
 } from './templates';
+import { calculateTokenBudget, estimateTokens } from './token-budget';
 
 export interface PromptContext {
   repoFullName: string;
@@ -22,10 +23,6 @@ export interface BuiltPrompt {
   estimatedTokens: number;
 }
 
-function estimateTokens(text: string): number {
-  return Math.ceil(text.length / 4);
-}
-
 function buildFileSection(file: FileDiff): string {
   const dedupedHunks = deduplicateHunks(file.hunks);
   const header = `### File: ${file.path}\n${summarizeFileDiff(file)}\n`;
@@ -39,8 +36,11 @@ function buildFileSection(file: FileDiff): string {
 
 export function buildReviewPrompt(
   files: FileDiff[],
-  context: PromptContext
+  context: PromptContext,
+  embeddingContextChars = 0
 ): BuiltPrompt {
+  const budget = calculateTokenBudget(embeddingContextChars);
+
   const fileSections = files
     .filter((f) => !f.isBinary && f.hunks.length > 0)
     .map(buildFileSection)

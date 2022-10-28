@@ -1,6 +1,8 @@
 import { FileDiff, Hunk } from './types';
 
-const DEFAULT_MAX_TOKENS_PER_CHUNK = 3000;
+import { calculateTokenBudget } from '../prompt/token-budget';
+
+const DEFAULT_MAX_TOKENS_PER_CHUNK = calculateTokenBudget().maxFileTokens;
 const CHARS_PER_TOKEN = 4;
 
 export interface DiffChunk {
