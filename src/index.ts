@@ -4,9 +4,11 @@ import { createApp } from './app';
 import { connectRedis } from './cache/redis';
 import { registerReviewProcessor } from './queue/review-queue';
 import { createReviewProcessor } from './pipeline/review-pipeline';
+import { registerShutdownHandlers } from './shutdown';
 
 async function main(): Promise<void> {
   const config = getConfig();
+  registerShutdownHandlers();
   await connectRedis();
   registerReviewProcessor(createReviewProcessor(), 2);
 
