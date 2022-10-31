@@ -10,7 +10,8 @@
     "lint": "eslint src --ext .ts",
     "migrate": "knex migrate:latest",
     "migrate:rollback": "knex migrate:rollback",
-    "seed": "knex seed:run"
+    "seed": "knex seed:run",
+    "backfill:embeddings": "ts-node scripts/backfill-embeddings.ts"
   },
   "engines": {
     "node": ">=18.0.0"
