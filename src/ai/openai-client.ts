@@ -1,4 +1,4 @@
-import OpenAI from 'openai';
+import OpenAI, { APIError } from 'openai';
 
 export interface OpenAIConfig {
   apiKey: string;
@@ -30,6 +30,7 @@ export interface CompletionRequest {
   model?: string;
   maxTokens?: number;
   temperature?: number;
+  topP?: number;
 }
 
 export interface CompletionResult {
@@ -72,6 +73,9 @@ function sleep(ms: number): Promise<void> {
 }
 
 function isRateLimitError(err: unknown): boolean {
+  if (err instanceof APIError) {
+    return err.status === 429;
+  }
   if (err && typeof err === 'object' && 'status' in err) {
     return (err as { status: number }).status === 429;
   }
@@ -79,10 +83,12 @@ function isRateLimitError(err: unknown): boolean {
 }
 
 function getRetryAfterMs(err: unknown): number | undefined {
-  if (err && typeof err === 'object' && 'headers' in err) {
-    const headers = (err as { headers?: Record<string, string> }).headers;
-    const retryAfter = headers?.['retry-after'];
-    if (retryAfter) return parseInt(retryAfter, 10) * 1000;
+  if (err instanceof APIError && err.headers) {
+    const retryAfter = err.headers['retry-after'];
+    if (retryAfter) {
+      const seconds = parseInt(String(retryAfter), 10);
+      return Number.isNaN(seconds) ? undefined : seconds * 1000;
+    }
   }
   return undefined;
 }
