@@ -1,7 +1,10 @@
-import { createCompletion } from '../../ai/openai-client';
 import { parseReviewResponse, ReviewFinding } from '../../ai/types';
-import { buildReviewPrompt } from '../../prompt/builder';
 import { EnrichResult } from './enrich';
+import { reviewFilesInParallel } from '../parallel-review';
+import { prioritizeFilesForPrompt } from '../../prompt/file-prioritizer';
+import { calculateTokenBudget } from '../../prompt/token-budget';
+import { applyStyleFilterToPrompt } from '../../prompt/style-filter';
+import { buildReviewPrompt } from '../../prompt/builder';
 
 export interface GenerateResult {
   findings: ReviewFinding[];
@@ -12,20 +15,34 @@ export interface GenerateResult {
 
 export class GenerateStage {
   async execute(enriched: EnrichResult): Promise<GenerateResult> {
-    const prompt = buildReviewPrompt(enriched.parsedDiff.files, enriched.promptContext);
+    const budget = calculateTokenBudget(enriched.historicalContext.length);
+    const { included, truncated } = prioritizeFilesForPrompt(
+      enriched.parsedDiff.files,
+      budget.maxDiffTokens
+    );
 
-    const completion = await createCompletion({
-      systemPrompt: prompt.systemPrompt,
-      userPrompt: prompt.userPrompt,
-    });
+    if (truncated) {
+      console.info(
+        `Diff truncated to fit token budget: ${included.length}/${enriched.parsedDiff.files.length} files`
+      );
+    }
 
-    const parsed = parseReviewResponse(completion.content);
+    const parallelResult = await reviewFilesInParallel(
+      included,
+      enriched.promptContext
+    );
+
+    const basePrompt = buildReviewPrompt(
+      included,
+      enriched.promptContext,
+      enriched.historicalContext.length
+    );
+    applyStyleFilterToPrompt(included, basePrompt.systemPrompt);
 
     return {
-      findings: parsed.findings,
-      rawContent: completion.content,
-      tokensUsed: completion.totalTokens,
-      summary: parsed.summary,
+      findings: parallelResult.findings,
+      rawContent: parallelResult.rawContents.join('\n---\n'),
+      tokensUsed: parallelResult.tokensUsed,
     };
   }
 }
