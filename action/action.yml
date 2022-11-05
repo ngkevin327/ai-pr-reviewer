@@ -5,6 +5,8 @@ branding:
   icon: search
   color: blue
 
+# Marketplace: Code quality | Tags: code-review, ai, llm, pull-request
+
 inputs:
   diff-path:
     description: Path to the unified diff file
