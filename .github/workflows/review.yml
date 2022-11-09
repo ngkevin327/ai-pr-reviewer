@@ -17,16 +17,40 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Detect fork pull request
+        id: fork-check
+        run: |
+          if [ "${{ github.event.pull_request.head.repo.full_name }}" != "${{ github.repository }}" ]; then
+            echo "is_fork=true" >> $GITHUB_OUTPUT
+          else
+            echo "is_fork=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Post fork PR summary
+        if: steps.fork-check.outputs.is_fork == 'true'
+        uses: actions/github-script@v6
+        with:
+          script: |
+            github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body: '## diff-review\n\nFork pull requests cannot access repository secrets. Automated review was skipped. Maintainers can run review locally or re-trigger from a branch in this repository.'
+            });
+
       - name: Fetch base branch
+        if: steps.fork-check.outputs.is_fork == 'false'
         run: git fetch origin ${{ github.base_ref }}
 
       - name: Generate diff
+        if: steps.fork-check.outputs.is_fork == 'false'
         id: diff
         run: |
           git diff origin/${{ github.base_ref }}...HEAD > pr.diff
           echo "lines=$(wc -l < pr.diff | tr -d ' ')" >> $GITHUB_OUTPUT
 
       - name: Run diff-review
+        if: steps.fork-check.outputs.is_fork == 'false'
         uses: ./action
         with:
           diff-path: pr.diff
@@ -36,7 +60,7 @@ jobs:
           min-severity: warning
 
       - name: Upload review artifact
-        if: always()
+        if: always() && steps.fork-check.outputs.is_fork == 'false'
         uses: actions/upload-artifact@v3
         with:
           name: review-results
