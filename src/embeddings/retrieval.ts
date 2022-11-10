@@ -1,5 +1,11 @@
 ﻿import { getDb } from '../db/knex';
 import { EmbeddingService } from './service';
+import { SimilarityCache } from './similarity-cache';
+import {
+  EMBEDDING_CONTEXT_RESERVE,
+  estimateTokens,
+  truncateToTokenBudget,
+} from '../prompt/token-budget';
 
 export interface SimilarSnippet {
   id: string;
@@ -13,6 +19,7 @@ export interface RetrievalOptions {
   topK?: number;
   minSimilarity?: number;
   excludePullRequestId?: string;
+  maxContextTokens?: number;
 }
 
 const DEFAULT_TOP_K = 5;
@@ -21,7 +28,8 @@ const DEFAULT_MIN_SIMILARITY = 0.75;
 export class EmbeddingRetrieval {
   constructor(
     private readonly db = getDb(),
-    private readonly embeddingService = new EmbeddingService()
+    private readonly embeddingService = new EmbeddingService(),
+    private readonly similarityCache = new SimilarityCache()
   ) {}
 
   async findSimilar(
@@ -62,6 +70,24 @@ export class EmbeddingRetrieval {
     }));
   }
 
+  truncateSnippetsToBudget(
+    snippets: SimilarSnippet[],
+    maxTokens = EMBEDDING_CONTEXT_RESERVE
+  ): SimilarSnippet[] {
+    const sorted = [...snippets].sort((a, b) => b.similarity - a.similarity);
+    const result: SimilarSnippet[] = [];
+    let usedTokens = 0;
+
+    for (const snippet of sorted) {
+      const snippetTokens = estimateTokens(snippet.content);
+      if (usedTokens + snippetTokens > maxTokens) break;
+      result.push(snippet);
+      usedTokens += snippetTokens;
+    }
+
+    return result;
+  }
+
   formatContextBlock(snippets: SimilarSnippet[]): string {
     if (snippets.length === 0) return '';
 
@@ -70,7 +96,8 @@ export class EmbeddingRetrieval {
         `### Prior snippet ${i + 1} (${s.filePath}, similarity: ${s.similarity.toFixed(2)})\n\`\`\`\n${s.content}\n\`\`\``
     );
 
-    return sections.join('\n\n');
+    const block = sections.join('\n\n');
+    return truncateToTokenBudget(block, EMBEDDING_CONTEXT_RESERVE);
   }
 
   async retrieveContextForDiff(
@@ -78,10 +105,18 @@ export class EmbeddingRetrieval {
     pullRequestId: string,
     options?: RetrievalOptions
   ): Promise<string> {
-    const similar = await this.findSimilar(diffContent, {
-      ...options,
-      excludePullRequestId: pullRequestId,
-    });
-    return this.formatContextBlock(similar);
+    const maxTokens = options?.maxContextTokens ?? EMBEDDING_CONTEXT_RESERVE;
+
+    const similar = await this.similarityCache.getOrCompute(
+      diffContent,
+      () =>
+        this.findSimilar(diffContent, {
+          ...options,
+          excludePullRequestId: pullRequestId,
+        })
+    );
+
+    const trimmed = this.truncateSnippetsToBudget(similar, maxTokens);
+    return this.formatContextBlock(trimmed);
   }
 }
