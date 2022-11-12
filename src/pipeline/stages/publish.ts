@@ -1,5 +1,5 @@
 import { ReviewRepository } from '../../db/repositories/review-repository';
-import { submitPullRequestReview } from '../../github/comments';
+import { GitHubClient } from '../../github/client';
 import { FilterResult } from './filter';
 import { ReviewQueueJobData } from '../../queue/review-queue';
 
@@ -22,8 +22,8 @@ export class PublishStage {
     const [owner, repo] = job.repoFullName.split('/');
 
     if (job.installationId && filtered.filteredFindings.length > 0) {
-      await submitPullRequestReview({
-        installationId: job.installationId,
+      const client = new GitHubClient(job.installationId);
+      await client.submitPullRequestReview({
         owner,
         repo,
         pullNumber: job.prNumber,
