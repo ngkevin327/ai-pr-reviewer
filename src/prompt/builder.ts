@@ -7,6 +7,8 @@ import {
   TemplateVars,
 } from './templates';
 import { calculateTokenBudget, estimateTokens } from './token-budget';
+import { prioritizeFilesForPrompt } from './file-prioritizer';
+import { applyStyleFilterToPrompt } from './style-filter';
 
 export interface PromptContext {
   repoFullName: string;
@@ -40,11 +42,10 @@ export function buildReviewPrompt(
   embeddingContextChars = 0
 ): BuiltPrompt {
   const budget = calculateTokenBudget(embeddingContextChars);
+  const reviewable = files.filter((f) => !f.isBinary && f.hunks.length > 0);
+  const { included } = prioritizeFilesForPrompt(reviewable, budget.maxDiffTokens);
 
-  const fileSections = files
-    .filter((f) => !f.isBinary && f.hunks.length > 0)
-    .map(buildFileSection)
-    .join('\n\n---\n\n');
+  const fileSections = included.map(buildFileSection).join('\n\n---\n\n');
 
   const templateVars: TemplateVars = {
     repoFullName: context.repoFullName,
@@ -56,7 +57,8 @@ export function buildReviewPrompt(
     historicalContext: context.historicalContext,
   };
 
-  const systemPrompt = buildSystemPrompt(templateVars);
+  let systemPrompt = buildSystemPrompt(templateVars);
+  systemPrompt = applyStyleFilterToPrompt(included, systemPrompt);
   const userPrompt = buildUserReviewPrompt(templateVars);
   const totalText = systemPrompt + userPrompt;
 
