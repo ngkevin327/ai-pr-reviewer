@@ -5,6 +5,7 @@ import {
   PullRequestReviewJob,
   PullRequestEventAction,
 } from './types';
+import { ReviewCache } from '../cache/review-cache';
 
 const PR_ACTIONS: PullRequestEventAction[] = [
   'opened',
@@ -99,6 +100,10 @@ export function createGitHubWebhookRouter(
       }
 
       try {
+        if (payload.action === 'synchronize') {
+          const cache = new ReviewCache();
+          await cache.invalidatePrReviewCache(job.repoId, job.prNumber);
+        }
         await onReviewJob(job);
         res.status(202).json({ accepted: true, pr: job.prNumber });
       } catch (err) {

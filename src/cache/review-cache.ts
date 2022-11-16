@@ -36,7 +36,7 @@ export class ReviewCache {
     prNumber: number,
     sha: string,
     result: unknown,
-    ttlSeconds = 7200
+    ttlSeconds = 86400
   ): Promise<void> {
     const key = CacheKeys.prReviewResult(repoId, prNumber, sha);
     await this.redis.setex(key, ttlSeconds, JSON.stringify(result));
@@ -51,5 +51,22 @@ export class ReviewCache {
     const raw = await this.redis.get(key);
     if (!raw) return null;
     return JSON.parse(raw);
+  }
+
+  async invalidatePrReviewCache(
+    repoId: number,
+    prNumber: number
+  ): Promise<void> {
+    const pattern = `diffreview:result:pr:${repoId}:${prNumber}:*`;
+    const stream = this.redis.scanStream({ match: pattern, count: 100 });
+    const pipeline = this.redis.pipeline();
+
+    for await (const keys of stream) {
+      if (keys.length > 0) {
+        pipeline.del(...keys);
+      }
+    }
+
+    await pipeline.exec();
   }
 }
