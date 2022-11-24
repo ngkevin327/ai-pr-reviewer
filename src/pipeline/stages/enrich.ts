@@ -1,11 +1,15 @@
 import { EmbeddingRetrieval } from '../../embeddings/retrieval';
 import { IngestResult } from './ingest';
 import { PromptContext } from '../../prompt/builder';
+import { logStructured } from '../../observability/logger';
 
 export interface EnrichResult extends IngestResult {
   historicalContext: string;
   promptContext: PromptContext;
+  embeddingDegraded: boolean;
 }
+
+const warnedPullRequests = new Set<string>();
 
 export class EnrichStage {
   constructor(private readonly retrieval = new EmbeddingRetrieval()) {}
@@ -18,10 +22,24 @@ export class EnrichStage {
       .map((f) => `${f.path}: +${f.additions}/-${f.deletions}`)
       .join('\n');
 
-    const historicalContext = await this.retrieval.retrieveContextForDiff(
-      diffSummary,
-      ingest.pullRequestId
-    );
+    let historicalContext = '';
+    let embeddingDegraded = false;
+
+    try {
+      historicalContext = await this.retrieval.retrieveContextForDiff(
+        diffSummary,
+        ingest.pullRequestId
+      );
+    } catch (err) {
+      embeddingDegraded = true;
+      if (!warnedPullRequests.has(ingest.pullRequestId)) {
+        logStructured('warn', 'Embedding service unavailable, using diff-only prompts', {
+          pullRequestId: ingest.pullRequestId,
+          error: err instanceof Error ? err.message : String(err),
+        });
+        warnedPullRequests.add(ingest.pullRequestId);
+      }
+    }
 
     const promptContext: PromptContext = {
       repoFullName: jobMeta.repoFullName,
@@ -36,6 +54,7 @@ export class EnrichStage {
       ...ingest,
       historicalContext,
       promptContext,
+      embeddingDegraded,
     };
   }
 }
