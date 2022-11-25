@@ -8,12 +8,20 @@ export interface AppConfig {
   openaiModel: string;
 }
 
+const PRODUCTION_DEFAULTS = {
+  reviewNoiseThreshold: 0.7,
+  reviewMinConfidence: 0.65,
+  reviewMinSeverity: 'warning' as const,
+  maxFindingsPerReview: 30,
+  openaiModel: 'gpt-3.5-turbo',
+};
+
 function parseSeverity(value: string): AppConfig['reviewMinSeverity'] {
   const valid = ['info', 'warning', 'critical'] as const;
   if (valid.includes(value as AppConfig['reviewMinSeverity'])) {
     return value as AppConfig['reviewMinSeverity'];
   }
-  return 'info';
+  return PRODUCTION_DEFAULTS.reviewMinSeverity;
 }
 
 function requireInRange(
@@ -29,11 +37,20 @@ function requireInRange(
 }
 
 export function loadConfig(): AppConfig {
+  const isProduction = process.env.NODE_ENV === 'production';
+  const defaults = isProduction ? PRODUCTION_DEFAULTS : {
+    ...PRODUCTION_DEFAULTS,
+    reviewMinSeverity: 'info' as const,
+    maxFindingsPerReview: 50,
+  };
+
   const noiseThreshold = parseFloat(
-    process.env.REVIEW_NOISE_THRESHOLD ?? '0.65'
+    process.env.REVIEW_NOISE_THRESHOLD ??
+      String(defaults.reviewNoiseThreshold)
   );
   const minConfidence = parseFloat(
-    process.env.REVIEW_MIN_CONFIDENCE ?? '0.6'
+    process.env.REVIEW_MIN_CONFIDENCE ??
+      String(defaults.reviewMinConfidence)
   );
 
   return {
@@ -52,13 +69,13 @@ export function loadConfig(): AppConfig {
       1
     ),
     reviewMinSeverity: parseSeverity(
-      process.env.REVIEW_MIN_SEVERITY ?? 'info'
+      process.env.REVIEW_MIN_SEVERITY ?? defaults.reviewMinSeverity
     ),
     maxFindingsPerReview: parseInt(
-      process.env.REVIEW_MAX_FINDINGS ?? '50',
+      process.env.REVIEW_MAX_FINDINGS ?? String(defaults.maxFindingsPerReview),
       10
     ),
-    openaiModel: process.env.OPENAI_MODEL ?? 'gpt-3.5-turbo',
+    openaiModel: process.env.OPENAI_MODEL ?? defaults.openaiModel,
   };
 }
 
@@ -69,4 +86,8 @@ export function getConfig(): AppConfig {
     cachedConfig = loadConfig();
   }
   return cachedConfig;
+}
+
+export function getProductionDefaults(): typeof PRODUCTION_DEFAULTS {
+  return { ...PRODUCTION_DEFAULTS };
 }
